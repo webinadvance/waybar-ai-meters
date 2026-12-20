@@ -1,0 +1,29 @@
+# ~/.config/waybar-ai-meters/config.toml
+# Every key is optional; these are the defaults.
+
+warning = 70      # percent: amber from here
+critical = 90     # percent: red from here
+cache_ttl = 60    # seconds between Codex / Antigravity queries
+
+# Markup for each usage window: {used} percent, {resets} time left, {color}, {dim}
+window = '<span foreground="{color}">{used}%</span><span foreground="{dim}">·{resets}</span>'
+
+[colors]
+ok = "#a3ff12"
+warning = "#ffb000"
+critical = "#ff3b30"
+dim = "#aaaaaa"
+
+[claude]
+icon = '<span foreground="#D97757"></span>'
+stale_after = 900   # seconds without a status line update before the module dims
+
+[codex]
+icon = '<span foreground="#ffffff"></span>'
+command = "codex"
+
+[gemini]
+icon = '<span foreground="#4285F4"></span>'
+command = "agy"
+groups = ["gemini"]  # Antigravity usage groups to show (case-insensitive substring match)
+group_icon = '<span foreground="#8ab4f8">✦</span>'

@@ -1,0 +1,30 @@
+[build-system]
+requires = ["setuptools>=77.0.3"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "waybar-ai-meters"
+dynamic = ["version"]
+description = "Waybar modules for Claude, Codex and Gemini (Antigravity) plan usage"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.11"
+keywords = ["waybar", "claude", "codex", "gemini", "antigravity", "usage", "hyprland", "sway"]
+classifiers = [
+    "Environment :: Console",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+]
+
+[project.urls]
+Repository = "https://github.com/webinadvance/waybar-ai-meters"
+
+[project.scripts]
+waybar-ai-meters = "waybar_ai_meters:main"
+
+[tool.setuptools]
+py-modules = ["waybar_ai_meters"]
+
+[tool.setuptools.dynamic]
+version = { attr = "waybar_ai_meters.__version__" }

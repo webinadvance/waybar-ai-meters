@@ -1,0 +1,19 @@
+// Add "custom/claude", "custom/codex" and "custom/gemini" to a modules-* list.
+"custom/claude": {
+    "exec": "waybar-ai-meters claude",
+    "return-type": "json",
+    "interval": 30,
+    "on-click": "xdg-open https://claude.ai/settings/usage"
+},
+"custom/codex": {
+    "exec": "waybar-ai-meters codex",
+    "return-type": "json",
+    "interval": 30,
+    "on-click": "xdg-open https://chatgpt.com/settings/usage"
+},
+"custom/gemini": {
+    "exec": "waybar-ai-meters gemini",
+    "return-type": "json",
+    "interval": 30,
+    "on-click": "xdg-open https://gemini.google.com/usage"
+}

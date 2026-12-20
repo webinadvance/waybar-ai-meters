@@ -1,0 +1,13 @@
+/* Dark rounded pills, one per provider. */
+#custom-claude, #custom-codex, #custom-gemini {
+  font-family: "JetBrainsMono Nerd Font";
+  background: rgba(10, 10, 10, 0.85);
+  border: 1px solid rgba(163, 255, 18, 0.35);
+  border-radius: 12px;
+  padding: 0 10px;
+  margin: 0 3px;
+}
+#custom-claude.warning, #custom-codex.warning, #custom-gemini.warning { border-color: rgba(230, 230, 230, 0.6); }
+#custom-claude.critical, #custom-codex.critical, #custom-gemini.critical { border-color: rgba(255, 255, 255, 0.7); }
+#custom-claude.idle, #custom-codex.idle, #custom-gemini.idle,
+#custom-claude.stale { color: #777777; }
