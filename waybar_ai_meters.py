@@ -65,7 +65,7 @@ def compact(reset, now):
     if s >= 86400:
         return f"{s / 86400:.1f}d"
     if s >= 7200:
-        return f"{int(s // 3600)}h"
+        return f"{round(s / 3600)}h"
     return f"{int(s // 60)}m"
 
 
@@ -311,7 +311,7 @@ def gemini(cfg, now):
             segments.append((c["group_icon"], g.get("name", ""), windows))
     if not segments:
         return idle(c["icon"], "No matching Antigravity usage groups")
-    return render("Antigravity", c["icon"], segments, cfg, now, updated=mtime)
+    return render("Gemini (Antigravity)", c["icon"], segments, cfg, now, updated=mtime)
 
 
 # Setup: wire Claude Code, the module config and Waybar together, asking before each change.
@@ -352,7 +352,12 @@ def edit(path, text):
         shutil.copy2(path, path.with_name(path.name + ".bak"))
         shutil.copymode(path, tmp)
     tmp.replace(path)
-    print(f"  updated {path}")
+    print(f"  updated {tilde(path)}")
+
+
+def tilde(path):
+    home = str(Path.home())
+    return "~" + str(path)[len(home):] if str(path).startswith(home + "/") else str(path)
 
 
 def setup_claude(me):
@@ -418,12 +423,16 @@ def setup_waybar(names, me):
         if len(lists) != 1:
             return print(f'  no single "modules-{side}" list in {config}\n{manual}')
         key, start = lists[0].start(), lists[0].end()
-        items = ", ".join(f'"custom/{n}"' for n in new)
-        text = text[:start] + items + ("" if code[start:].lstrip().startswith("]") else ", ") + text[start:]
-        modules = "".join(f'"custom/{n}": ' + json.dumps({"exec": f"{me} {n}", "return-type": "json", "interval": 30,
-                                                            "on-click": f"xdg-open {LINKS[n]}"}) + ",\n  "
+        end = code.index("]", start) + 1
+        indent = text[text.rfind("\n", 0, key) + 1:key]
+        indent = indent if indent.isspace() else "  "
+        # module definitions go right after the list, at the list's indentation
+        modules = "".join(f',\n{indent}"custom/{n}": ' + json.dumps({"exec": f"{me} {n}", "return-type": "json",
+                                                                     "interval": 30, "on-click": f"xdg-open {LINKS[n]}"})
                           for n in new if n not in defined)
-        edit(config, text[:key] + modules + text[key:])
+        items = ", ".join(f'"custom/{n}"' for n in new)
+        items += "" if code[start:].lstrip().startswith("]") else ", "
+        edit(config, text[:start] + items + text[start:end] + modules + text[end:])
     pills = False
     css = base / "style.css"
     if css.exists() and "waybar-ai-meters" not in css.read_text():
@@ -442,7 +451,7 @@ def setup():
         path = shutil.which(cli)
         if not path:
             print(f"{cli} not found, skipping {name}")
-        elif ask(f"Show {name} usage ({path})?") == "y":
+        elif ask(f"Show {name} usage ({tilde(path)})?") == "y":
             found[name] = path
     if not found:
         return print("Nothing to set up.")

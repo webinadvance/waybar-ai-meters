@@ -10,3 +10,7 @@ waybar-ai-meters setup
 ```
 
 That's it. Setup asks before changing anything.
+
+![setup](docs/setup.png)
+
+Needs [uv](https://docs.astral.sh/uv/), plus the CLIs you use: `claude`, `codex`, or `agy` for Gemini.
