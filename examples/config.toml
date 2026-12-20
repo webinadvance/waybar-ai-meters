@@ -14,15 +14,15 @@ warning = "#ffb000"
 critical = "#ff3b30"
 
 [claude]
-icon = '<span foreground="#D97757"></span>'
+icon = '<span foreground="#D97757" face="Symbols Nerd Font, JetBrainsMono Nerd Font, monospace"></span>'
 stale_after = 900   # seconds without a status line update before the module dims
 
 [codex]
-icon = ""
+icon = '<span face="Symbols Nerd Font, JetBrainsMono Nerd Font, monospace"></span>'
 command = "codex"
 
 [gemini]
-icon = '<span foreground="#4285F4"></span>'
+icon = '<span foreground="#4285F4" face="Symbols Nerd Font, JetBrainsMono Nerd Font, monospace"></span>'
 command = "agy"
 groups = ["gemini"]  # Antigravity usage groups to show (case-insensitive substring match)
 group_icon = '<span foreground="#8ab4f8">✦</span>'

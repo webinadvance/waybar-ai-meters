@@ -24,6 +24,9 @@ CONFIG_FILE = (
 CACHE_DIR = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "waybar-ai-meters"
 CODEX_HOME = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
 
+# draw icons with a Nerd Font even when the bar uses a font without them
+ICON_FONT = "Symbols Nerd Font, JetBrainsMono Nerd Font, monospace"
+
 DEFAULTS = {
     "warning": 70,
     "critical": 90,
@@ -32,10 +35,10 @@ DEFAULTS = {
     "colors": {"ok": "", "warning": "#ffb000", "critical": "#ff3b30"},
     # {color} is the usage color; the reset time keeps the theme's text color, faded
     "window": '<span foreground="{color}">{used}%</span><span alpha="65%">·{resets}</span>',
-    "claude": {"icon": '<span foreground="#D97757">\uec82</span>', "stale_after": 900},
-    "codex": {"icon": "\uec81", "command": "codex"},
+    "claude": {"icon": f'<span foreground="#D97757" face="{ICON_FONT}">\uec82</span>', "stale_after": 900},
+    "codex": {"icon": f'<span face="{ICON_FONT}">\uec81</span>', "command": "codex"},
     "gemini": {
-        "icon": '<span foreground="#4285F4">\uf1a0</span>',
+        "icon": f'<span foreground="#4285F4" face="{ICON_FONT}">\uf1a0</span>',
         "command": "agy",
         "groups": ["gemini"],
         "group_icon": '<span foreground="#8ab4f8">\u2726</span>',
@@ -64,7 +67,7 @@ def compact(reset, now):
     s = max(0, reset - now)
     if s >= 86400:
         return f"{s / 86400:.1f}d"
-    if s >= 7200:
+    if s >= 5400:
         return f"{round(s / 3600)}h"
     return f"{int(s // 60)}m"
 
@@ -316,6 +319,10 @@ def gemini(cfg, now):
 
 # Setup: wire Claude Code, the module config and Waybar together, asking before each change.
 
+SPACING = """
+/* waybar-ai-meters */
+#custom-claude, #custom-codex, #custom-gemini { padding: 0 8px; }
+"""
 LINKS = {"claude": "https://claude.ai/settings/usage", "codex": "https://chatgpt.com/settings/usage",
          "gemini": "https://gemini.google.com/usage"}
 PILLS = """
@@ -437,8 +444,7 @@ def setup_waybar(names, me):
     css = base / "style.css"
     if css.exists() and "waybar-ai-meters" not in css.read_text():
         pills = ask("  The modules follow your Waybar theme. Use our dark pills with lime instead?", default="n") == "y"
-        if pills:
-            edit(css, css.read_text() + PILLS)
+        edit(css, css.read_text() + (PILLS if pills else SPACING))
     return pills
 
 
