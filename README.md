@@ -11,7 +11,11 @@ Each module shows the short window (5 hours) and the weekly window as `used% · 
 - No network requests of its own (the Codex and Antigravity CLIs it runs talk to their own services)
 - Configurable colors, thresholds, icons and layout
 
-## Install
+## Setup
+
+You only need the steps for the CLIs you use; leave the other modules out of your bar.
+
+### 1. Install
 
 ```sh
 uv tool install git+https://github.com/webinadvance/waybar-ai-meters
@@ -19,46 +23,74 @@ uv tool install git+https://github.com/webinadvance/waybar-ai-meters
 pipx install git+https://github.com/webinadvance/waybar-ai-meters
 ```
 
-Or install the single file by hand:
+Or, from a clone of this repository, install the single file by hand (Python 3.11+, with `~/.local/bin` in your `PATH`):
 
 ```sh
 install -Dm755 waybar_ai_meters.py ~/.local/bin/waybar-ai-meters
 ```
 
-The default icons need a [Nerd Font](https://www.nerdfonts.com/).
+Check it with `waybar-ai-meters --version`. The default icons need a [Nerd Font](https://www.nerdfonts.com/).
 
-## Waybar
+### 2. Claude Code
 
-Add the modules from [`examples/waybar-config.jsonc`](examples/waybar-config.jsonc) to your Waybar config, put `custom/claude`, `custom/codex` and `custom/gemini` in a `modules-*` list, and take whatever you like from [`examples/style.css`](examples/style.css).
+Needs [Claude Code](https://code.claude.com/docs/en/setup), signed in with a Claude subscription (not an API key). Claude Code only shares your plan usage with its status line command, so the module needs a small hook there.
 
-## Providers
+1. Open `~/.claude/settings.json` and add (or replace) the `statusLine` key:
 
-### Claude Code
+   ```json
+   "statusLine": { "type": "command", "command": "waybar-ai-meters claude-hook" }
+   ```
 
-Claude Code only shares your plan usage with its status line command, so the module needs a small hook there. In `~/.claude/settings.json`:
+   It saves the usage and prints a short status line (model and directory).
 
-```json
-"statusLine": { "type": "command", "command": "waybar-ai-meters claude-hook" }
-```
+   If you already have a status line script, keep it and add this at its top instead. Then read the JSON from `$in` in the rest of the script, since stdin is already used up:
 
-It saves the usage and prints a short status line (model and directory). If you already have a status line script, add this at its top instead, and read the JSON from `$in` in the rest of the script, since stdin is already used up:
+   ```sh
+   in=$(cat)
+   printf '%s' "$in" | waybar-ai-meters claude-hook --quiet
+   ```
 
-```sh
-in=$(cat)
-printf '%s' "$in" | waybar-ai-meters claude-hook --quiet
-```
+2. Restart Claude Code and send one message, while signed in with your Claude plan.
+3. Check: `waybar-ai-meters claude` should print JSON with your percentages.
 
 The numbers update whenever Claude Code redraws its status line. After 15 minutes without an update the module dims and shows `?`.
 
-### Codex
+### 3. Codex
 
-Needs the [Codex CLI](https://github.com/openai/codex), signed in. The module asks `codex app-server` for your rate limits and falls back to the newest Codex session log.
+1. Install the [Codex CLI](https://github.com/openai/codex) and sign in with your ChatGPT plan: `codex login`.
+2. Check: `waybar-ai-meters codex` should print JSON with your percentages.
 
-### Gemini (Antigravity)
+The module asks `codex app-server` for your rate limits. If that fails, it reads the newest log in `~/.codex/sessions` (or `$CODEX_HOME/sessions`).
 
-Needs the Antigravity CLI (`agy`), signed in. The module runs `agy --output-format json -p /usage` and shows the usage groups that match `groups` in the config (`gemini` by default).
+### 4. Gemini (Antigravity)
 
-Codex and Antigravity results are cached for a minute in `~/.cache/waybar-ai-meters/`.
+1. Install the Antigravity CLI and sign in by running `agy` once.
+2. Check that `agy --output-format json -p /usage` prints your usage.
+3. Check: `waybar-ai-meters gemini` should print JSON with your percentages.
+
+It shows the usage groups whose name contains one of the `groups` entries in the config (`gemini` by default).
+
+### 5. Add the modules to Waybar
+
+1. Copy the modules you want from [`examples/waybar-config.jsonc`](examples/waybar-config.jsonc) into your Waybar config.
+2. Add the modules you copied (`custom/claude`, `custom/codex`, `custom/gemini`) to a `modules-left`, `modules-center` or `modules-right` list.
+3. Take whatever you like from [`examples/style.css`](examples/style.css) into your Waybar `style.css`.
+4. Restart Waybar: `pkill waybar && waybar &` (or `killall -SIGUSR2 waybar` to reload).
+
+Codex and Antigravity are asked again after 60 seconds (`cache_ttl`); if that fails, the last result is kept. The cache is in `~/.cache/waybar-ai-meters/` (or `$XDG_CACHE_HOME/waybar-ai-meters/`).
+
+### Troubleshooting
+
+Hover a module: the tooltip says what is missing. Running the same command in a terminal shows the full output.
+
+| Problem | Fix |
+|---|---|
+| Module shows `--` in Waybar but works in a terminal | Waybar often starts with a shorter `PATH` than your shell. Use full paths: `"exec": "~/.local/bin/waybar-ai-meters codex"`, and set `command` under `[codex]` or `[gemini]` in the config to the full path of `codex` or `agy` (find it with `command -v codex`). |
+| Claude shows `--` | No usage saved yet: check the `statusLine` setting, then send a message in Claude Code. |
+| Claude is dimmed with `?` | Claude Code hasn't redrawn its status line for 15 minutes. It comes back with your next message. |
+| Codex or Gemini shows `--` | Run `codex login` or `agy` and sign in again. |
+| Module shows `AI ⚠` | Something went wrong, usually a broken config. The tooltip has the error. |
+| Old numbers | Delete `codex.json` or `gemini.json` from the cache folder to force a refresh. For Claude, send another message in Claude Code. |
 
 ## Configuration
 
