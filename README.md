@@ -13,7 +13,17 @@ Each module shows the short window (5 hours) and the weekly window as `used% · 
 
 ## Setup
 
-You only need the steps for the CLIs you use; leave the other modules out of your bar.
+Install it (step 1 below), then run:
+
+```sh
+waybar-ai-meters setup
+```
+
+It finds the Claude Code, Codex and Antigravity CLIs you have, asks which ones to show, and asks before each change. It hooks into Claude Code's status line (keeping yours if you have one), saves the full CLI paths, adds the modules to your Waybar config and reloads Waybar. Every file it edits keeps a `.bak` copy, and running it again changes nothing.
+
+The modules use your Waybar theme. Setup can also add a dark pill style, but only if you say yes.
+
+The steps below do the same by hand.
 
 ### 1. Install
 
@@ -74,7 +84,7 @@ It shows the usage groups whose name contains one of the `groups` entries in the
 
 1. Copy the modules you want from [`examples/waybar-config.jsonc`](examples/waybar-config.jsonc) into your Waybar config.
 2. Add the modules you copied (`custom/claude`, `custom/codex`, `custom/gemini`) to a `modules-left`, `modules-center` or `modules-right` list.
-3. Take whatever you like from [`examples/style.css`](examples/style.css) into your Waybar `style.css`.
+3. Optional: the modules already follow your Waybar theme. For the dark pills in the screenshot, copy [`examples/style.css`](examples/style.css) into your Waybar `style.css`.
 4. Restart Waybar: `pkill waybar && waybar &` (or `killall -SIGUSR2 waybar` to reload).
 
 Codex and Antigravity are asked again after 60 seconds (`cache_ttl`); if that fails, the last result is kept. The cache is in `~/.cache/waybar-ai-meters/` (or `$XDG_CACHE_HOME/waybar-ai-meters/`).

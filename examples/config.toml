@@ -5,21 +5,20 @@ warning = 70      # percent: amber from here
 critical = 90     # percent: red from here
 cache_ttl = 60    # seconds between Codex / Antigravity queries
 
-# Markup for each usage window: {used} percent, {resets} time left, {color}, {dim}
-window = '<span foreground="{color}">{used}%</span><span foreground="{dim}">·{resets}</span>'
+# Markup for each usage window: {used} percent, {resets} time left, {color} usage color
+window = '<span foreground="{color}">{used}%</span><span alpha="65%">·{resets}</span>'
 
 [colors]
-ok = "#a3ff12"
+ok = ""            # empty: your theme's text color; "#a3ff12" for lime
 warning = "#ffb000"
 critical = "#ff3b30"
-dim = "#aaaaaa"
 
 [claude]
 icon = '<span foreground="#D97757"></span>'
 stale_after = 900   # seconds without a status line update before the module dims
 
 [codex]
-icon = '<span foreground="#ffffff"></span>'
+icon = ""
 command = "codex"
 
 [gemini]

@@ -5,7 +5,10 @@ import argparse
 import html
 import json
 import os
+import re
 import select
+import shlex
+import shutil
 import subprocess
 import sys
 import time
@@ -25,10 +28,12 @@ DEFAULTS = {
     "warning": 70,
     "critical": 90,
     "cache_ttl": 60,
-    "colors": {"ok": "#a3ff12", "warning": "#ffb000", "critical": "#ff3b30", "dim": "#aaaaaa"},
-    "window": '<span foreground="{color}">{used}%</span><span foreground="{dim}">·{resets}</span>',
+    # an empty color keeps the theme's text color
+    "colors": {"ok": "", "warning": "#ffb000", "critical": "#ff3b30"},
+    # {color} is the usage color; the reset time keeps the theme's text color, faded
+    "window": '<span foreground="{color}">{used}%</span><span alpha="65%">·{resets}</span>',
     "claude": {"icon": '<span foreground="#D97757">\uec82</span>', "stale_after": 900},
-    "codex": {"icon": '<span foreground="#ffffff">\uec81</span>', "command": "codex"},
+    "codex": {"icon": "\uec81", "command": "codex"},
     "gemini": {
         "icon": '<span foreground="#4285F4">\uf1a0</span>',
         "command": "agy",
@@ -104,8 +109,8 @@ def render(title, icon, segments, cfg, now, updated=None, plan=None, stale=False
             lines.append(f"\n{html.escape(name)}")
         for w in windows:
             worst = max(worst, w["used"])
-            parts.append(cfg["window"].format(color=colors[level(w["used"], cfg)], dim=colors["dim"],
-                                              used=w["used"], resets=compact(w["resets"], now)))
+            parts.append(cfg["window"].format(color=colors[level(w["used"], cfg)],
+                                              used=w["used"], resets=compact(w["resets"], now)).replace(' foreground=""', ""))
             lines.append(f"{html.escape(str(w['name']))}: {w['used']}% used, {100 - w['used']}% left (resets in {spelled(w['resets'], now)})")
         text.append(" ".join(parts))
     head = f"{title} usage" + (f", updated {ago(updated, now)}" if updated else "")
@@ -309,6 +314,173 @@ def gemini(cfg, now):
     return render("Antigravity", c["icon"], segments, cfg, now, updated=mtime)
 
 
+# Setup: wire Claude Code, the module config and Waybar together, asking before each change.
+
+LINKS = {"claude": "https://claude.ai/settings/usage", "codex": "https://chatgpt.com/settings/usage",
+         "gemini": "https://gemini.google.com/usage"}
+PILLS = """
+/* waybar-ai-meters */
+#custom-claude, #custom-codex, #custom-gemini {
+  color: #f2f2f2;
+  background: rgba(10, 10, 10, 0.85);
+  border: 1px solid rgba(163, 255, 18, 0.35);
+  border-radius: 12px;
+  padding: 0 10px;
+  margin: 0 3px;
+}
+#custom-claude.idle, #custom-codex.idle, #custom-gemini.idle, #custom-claude.stale { color: #777777; }
+"""
+
+
+def ask(question, choices=("y", "n"), default="y"):
+    while True:
+        try:
+            answer = input(f"{question} ({'/'.join(choices)}) [{default}] ").strip().lower() or default
+        except EOFError:
+            sys.exit("\nSetup stopped.")
+        if answer in choices:
+            return answer
+
+
+def edit(path, text):
+    """Replace path with text in one step, keeping the old file as path.bak."""
+    path = path.resolve()  # keep symlinked dotfiles linked
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(text)
+    if path.exists():
+        shutil.copy2(path, path.with_name(path.name + ".bak"))
+        shutil.copymode(path, tmp)
+    tmp.replace(path)
+    print(f"  updated {path}")
+
+
+def setup_claude(me):
+    path = Path.home() / ".claude" / "settings.json"
+    try:
+        settings = json.loads(path.read_text()) if path.exists() else {}
+    except ValueError:
+        return print(f"  {path} is not valid JSON, skipped")
+    line = settings.get("statusLine") or {}
+    old = line.get("command", "")
+    if "waybar-ai-meters" in old or "waybar_ai_meters" in old:
+        return print("  Claude Code is already set up")
+    hook = f"{me} claude-hook"
+    if old:
+        print(f"  Claude Code already runs a status line: {old}")
+        if ask("  Keep it, and save the usage before it runs? (n replaces it)") == "y":
+            script = CONFIG_FILE.parent / "statusline.sh"
+            edit(script, "#!/bin/bash\n"
+                         "in=$(cat; echo .); in=${in%.}\n"
+                         f'printf "%s" "$in" | {me} claude-hook --quiet\n'
+                         f'printf "%s" "$in" | bash -c {shlex.quote(old)}\n')
+            script.chmod(0o700)
+            hook = shlex.quote(str(script))
+    edit(path, json.dumps(settings | {"statusLine": line | {"type": "command", "command": hook}}, indent=2) + "\n")
+
+
+def uncomment(text):
+    """text with its // and /* */ comments blanked out, so positions stay the same."""
+    out, i, quote = list(text), 0, False
+    while i < len(text):
+        if quote:
+            quote = text[i] != '"'
+            i += 2 if text[i] == "\\" else 1
+        elif text[i] == '"':
+            quote, i = True, i + 1
+        elif text.startswith("//", i) or text.startswith("/*", i):
+            end = text.find("\n" if text[i + 1] == "/" else "*/", i)
+            end = len(text) if end < 0 else end + (0 if text[i + 1] == "/" else 2)
+            out[i:end] = " " * (end - i)
+            i = end
+        else:
+            i += 1
+    return "".join(out)
+
+
+def setup_waybar(names, me):
+    base = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "waybar"
+    config = next((p for p in (base / "config.jsonc", base / "config") if p.exists()), None)
+    manual = "  add the modules by hand, see examples/waybar-config.jsonc"
+    if not config:
+        return print(f"  no Waybar config in {base}\n{manual}")
+    text = config.read_text()
+    code = uncomment(text)
+    defined = [n for n in names if re.search(rf'"custom/{n}"\s*:', code)]
+    new = [n for n in names if code.count(f'"custom/{n}"') <= (n in defined)]
+    if not new:
+        print("  Waybar already has the modules")
+    elif code.lstrip().startswith("["):
+        return print(f"  {config} has several bars\n{manual}")
+    else:
+        side = ask("  Where on the bar?", ("left", "center", "right"), "right")
+        lists = list(re.finditer(rf'"modules-{side}"\s*:\s*\[', code))
+        if len(lists) != 1:
+            return print(f'  no single "modules-{side}" list in {config}\n{manual}')
+        key, start = lists[0].start(), lists[0].end()
+        items = ", ".join(f'"custom/{n}"' for n in new)
+        text = text[:start] + items + ("" if code[start:].lstrip().startswith("]") else ", ") + text[start:]
+        modules = "".join(f'"custom/{n}": ' + json.dumps({"exec": f"{me} {n}", "return-type": "json", "interval": 30,
+                                                            "on-click": f"xdg-open {LINKS[n]}"}) + ",\n  "
+                          for n in new if n not in defined)
+        edit(config, text[:key] + modules + text[key:])
+    pills = False
+    css = base / "style.css"
+    if css.exists() and "waybar-ai-meters" not in css.read_text():
+        pills = ask("  The modules follow your Waybar theme. Use our dark pills with lime instead?", default="n") == "y"
+        if pills:
+            edit(css, css.read_text() + PILLS)
+    return pills
+
+
+def setup():
+    me = shutil.which("waybar-ai-meters")
+    me = shlex.quote(me) if me else f"{shlex.quote(sys.executable)} {shlex.quote(str(Path(__file__).resolve()))}"
+    print("waybar-ai-meters setup. Nothing changes without asking; edited files keep a .bak copy.\n")
+    found = {}
+    for name, cli in (("claude", "claude"), ("codex", "codex"), ("gemini", "agy")):
+        path = shutil.which(cli)
+        if not path:
+            print(f"{cli} not found, skipping {name}")
+        elif ask(f"Show {name} usage ({path})?") == "y":
+            found[name] = path
+    if not found:
+        return print("Nothing to set up.")
+    if "claude" in found:
+        print("\nClaude Code")
+        setup_claude(me)
+    print("\nWaybar")
+    pills = setup_waybar(list(found), me)
+    # Waybar may start with a shorter PATH than your shell, so the config keeps full paths.
+    sections = {n: f"command = {json.dumps(found[n])}\n" for n in ("codex", "gemini") if n in found}
+    if pills:
+        sections["colors"] = 'ok = "#a3ff12"\n'
+    text = CONFIG_FILE.read_text() if CONFIG_FILE.exists() else ""
+    try:
+        have = tomllib.loads(text)
+    except tomllib.TOMLDecodeError:
+        have = sections = {}
+        print(f"\n  {CONFIG_FILE} is not valid TOML, left as it is")
+    missing = "".join(f"\n[{n}]\n{body}" for n, body in sections.items() if n not in have)
+    if missing:
+        print("\nModule config")
+        edit(CONFIG_FILE, text + missing.lstrip("\n") if not text else text.rstrip("\n") + "\n" + missing)
+    if ask("\nReload Waybar now?") == "y":
+        try:
+            if subprocess.run(["pkill", "-USR2", "-x", "waybar"]).returncode:
+                print("  Waybar is not running; start it to see the modules")
+        except FileNotFoundError:
+            print("  pkill not found; restart Waybar yourself")
+    print("\nCheck")
+    try:
+        cfg = load_config(CONFIG_FILE)
+    except tomllib.TOMLDecodeError as e:
+        return print(f"  {CONFIG_FILE}: {e}")
+    for name in found:
+        out = {"claude": claude, "codex": codex, "gemini": gemini}[name](cfg, time.time())
+        print(f"  {name}: {out['class']}: {out['tooltip'].splitlines()[0]}")
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="waybar-ai-meters", description=__doc__)
     ap.add_argument("--version", action="version", version=__version__)
@@ -316,11 +488,14 @@ def main(argv=None):
     sub = ap.add_subparsers(dest="cmd", required=True)
     for name in ("claude", "codex", "gemini"):
         sub.add_parser(name, help=f"print the {name} module as Waybar JSON")
+    sub.add_parser("setup", help="set up Claude Code and Waybar, asking before each change")
     hook = sub.add_parser("claude-hook", help="Claude Code status line: save usage, print a short status line")
     hook.add_argument("--quiet", action="store_true", help="save only, print nothing")
     args = ap.parse_args(argv)
     if args.cmd == "claude-hook":
         return claude_hook(args.quiet)
+    if args.cmd == "setup":
+        return setup()
     try:
         out = {"claude": claude, "codex": codex, "gemini": gemini}[args.cmd](load_config(args.config), time.time())
     except Exception as e:  # a bad config must not leave a blank module

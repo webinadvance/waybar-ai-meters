@@ -35,7 +35,7 @@ class Format(unittest.TestCase):
             f.flush()
             cfg = m.load_config(f.name)
         self.assertEqual((cfg["warning"], cfg["critical"]), (50, 90))
-        self.assertEqual((cfg["colors"]["ok"], cfg["colors"]["dim"]), ("#00ff00", "#aaaaaa"))
+        self.assertEqual((cfg["colors"]["ok"], cfg["colors"]["critical"]), ("#00ff00", "#ff3b30"))
 
 
 class Providers(unittest.TestCase):
@@ -116,6 +116,85 @@ class Providers(unittest.TestCase):
         groups = [{"name": "Gemini <Pro>", "buckets": [{"window": "5h", "remaining_fraction": None}]}]
         with mock.patch.object(m, "gemini_fetch", return_value=groups):
             self.assertEqual(m.gemini(CFG, NOW)["class"], "idle")
+
+
+class Setup(unittest.TestCase):
+    def run_setup(self, home, answers):
+        env = {"HOME": str(home), "XDG_CONFIG_HOME": str(home / ".config"), "XDG_CACHE_HOME": str(home / ".cache")}
+        with mock.patch.dict("os.environ", env), \
+                mock.patch.object(m, "CONFIG_FILE", home / ".config" / "waybar-ai-meters" / "config.toml"), \
+                mock.patch.object(m, "CACHE_DIR", home / ".cache"), \
+                mock.patch.object(m.shutil, "which", lambda cli: None if cli == "waybar-ai-meters" else f"/opt/{cli}"), \
+                mock.patch("builtins.input", side_effect=answers + [""] * 20), \
+                mock.patch.object(m, "codex_server", side_effect=OSError), \
+                mock.patch.object(m, "gemini_fetch", side_effect=OSError), \
+                mock.patch.object(m.subprocess, "run") as run, mock.patch("builtins.print"):
+            m.setup()
+        return run
+
+    def test_setup(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            (home / ".claude").mkdir()
+            (home / ".claude" / "settings.json").write_text('{"statusLine": {"type": "command", "command": "my-line"}}')
+            bar = home / ".config" / "waybar"
+            bar.mkdir(parents=True)
+            (bar / "config.jsonc").write_text('{\n  // my bar\n  "modules-right": ["clock"]\n}\n')
+            (bar / "style.css").write_text("* {}\n")
+            run = self.run_setup(home, ["", "", "", "", "", "y", "n"])
+
+            hook = json.loads((home / ".claude" / "settings.json").read_text())["statusLine"]["command"]
+            self.assertIn("my-line", Path(hook).read_text())
+            self.assertIn('command = "/opt/agy"', (home / ".config" / "waybar-ai-meters" / "config.toml").read_text())
+            config = (bar / "config.jsonc").read_text()
+            self.assertIn('"modules-right": ["custom/claude", "custom/codex", "custom/gemini", "clock"]', config)
+            self.assertIn('"custom/gemini": {"exec":', config)
+            self.assertIn("waybar-ai-meters", (bar / "style.css").read_text())
+            self.assertIn('ok = "#a3ff12"', (home / ".config" / "waybar-ai-meters" / "config.toml").read_text())
+            self.assertTrue((bar / "config.jsonc.bak").exists())
+            run.assert_not_called()
+
+            # A second run changes nothing.
+            self.run_setup(home, [])
+            self.assertEqual((bar / "config.jsonc").read_text(), config)
+            self.assertEqual(json.loads((home / ".claude" / "settings.json").read_text())["statusLine"]["command"], hook)
+
+
+    def test_setup_skips_commented_lists_and_stops_on_eof(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            bar = home / ".config" / "waybar"
+            bar.mkdir(parents=True)
+            text = '{\n  // "modules-right": ["old"],\n  "url": "http://x", /* "modules-right": [] */\n  "modules-left": []\n}\n'
+            (bar / "config.jsonc").write_text(text)
+            self.run_setup(home, ["n", "n", "", "", "n"])
+            self.assertEqual((bar / "config.jsonc").read_text(), text)
+            self.run_setup(home, ["n", "n", "", "left", "n"])
+            self.assertIn('"modules-left": ["custom/gemini"]', (bar / "config.jsonc").read_text())
+            with self.assertRaises(SystemExit):
+                with mock.patch("builtins.input", side_effect=EOFError), mock.patch("builtins.print"):
+                    m.setup()
+
+    def test_setup_keeps_symlinks_and_toml_tables(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            bar = home / ".config" / "waybar"
+            bar.mkdir(parents=True)
+            real = home / "dotfiles.jsonc"
+            real.write_text('{"modules-right": []}')
+            (bar / "config.jsonc").symlink_to(real)
+            toml = home / ".config" / "waybar-ai-meters" / "config.toml"
+            toml.parent.mkdir(parents=True)
+            toml.write_text('[ codex ]\ncommand = "x"\n')
+            self.run_setup(home, ["n", "", "", "", "n", "n"])
+            self.assertTrue((bar / "config.jsonc").is_symlink())
+            self.assertIn("custom/codex", real.read_text())
+            self.assertEqual(set(m.tomllib.loads(toml.read_text())), {"codex", "gemini"})
+
+    def test_theme_color_by_default(self):
+        out = m.render("X", "X", [("", "", [m.window("a", 10, NOW + 60, NOW)])], CFG, NOW)
+        self.assertNotIn('foreground=""', out["text"])
+        self.assertIn("<span>10%</span>", out["text"])
 
 
 if __name__ == "__main__":
